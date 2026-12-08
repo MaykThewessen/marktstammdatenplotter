@@ -36,6 +36,7 @@ pixi run python -m pytest tests/test_parquet_store.py -q
 Data refresh (see **Data sources** for which to use):
 
 ```bash
+pixi run db-mastr-fetch         # today's full export zip, 4 parallel connections
 pixi run db-mastr-core          # wind+solar+storage+market -> parquet
 pixi run db-mastr-all           # every table
 pixi run db-mastr-wind          # single tech; also -solar -storage -market
@@ -121,8 +122,26 @@ columns beyond the XSD survive) and `add_table_to_sqlite_database` (writes a
 parquet part), leaving upstream's XML parsing, katalogwerte decoding and
 cleansing untouched. It passes the XSD-generated data model and a throwaway
 engine, so no SQL DDL runs and no database file is opened. Pass `--sqlite` for
-the legacy path, `--date=YYYYMMDD --keep-old` to reprocess an export already on
-disk (without `--keep-old`, open-mastr deletes the ~3 GB zip for any other date).
+the legacy path. To reprocess an export already on disk, run
+`pixi run python scripts/mastr_download.py <tech> --date=YYYYMMDD --keep-old`
+directly (without `--keep-old`, open-mastr deletes the ~3 GB zip for any other
+date; the pixi tasks would fetch today's zip first).
+
+**The download itself runs outside open-mastr.** The server throttles each
+connection, and open-mastr uses one. `db-mastr-core`, `-all`, `-solar` and
+`-storage` depend on `db-mastr-fetch` (`scripts/mastr_fetch.py`), which pulls
+the full zip with `aria2c` over parallel range requests into open-mastr's
+`xml_download/Gesamtdatenexport_<date>.zip`. open-mastr then finds every table
+cached and makes no request. URL fallback order and target path come from
+open-mastr's own helpers; the zip is CRC-checked before it replaces the target.
+`-wind` and `-market` keep open-mastr's partial download: their members are
+~11 MiB and ~165 MiB, against 3.3 GB for the full zip. Measured 2026-11-19:
+
+| Download path | Rate |
+|---|---|
+| open-mastr partial (one connection per member) | 1.8 MiB/s |
+| 1 / 4 / 8 parallel range connections, peak | 4.4 / 14 / 12 MiB/s |
+| `db-mastr-fetch`, 4 connections, full 3.3 GB | 9.6 MiB/s (327 s, plus ~60 s CRC) |
 
 When touching that writer, four things are load-bearing:
 

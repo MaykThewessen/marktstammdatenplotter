@@ -38,13 +38,23 @@ open-mastr = ">=1.1,<1.2"
 # and redirects open-mastr's SQL writer to parquet so the 11 GB SQLite is never
 # created (measured: 11.32 GB SQLite -> 1.30 GB parquet, same 38.0 M rows).
 # Append --sqlite to any of these for the legacy open-mastr.db path.
+# To reprocess an older export on disk, run the script directly with
+# --date=YYYYMMDD --keep-old; the tasks below would first fetch today's zip.
+#
+# db-mastr-fetch pulls the full export zip with 4 parallel range connections
+# (measured 9.6 MiB/s, 327 s for 3.3 GB) into open-mastr's download folder, so
+# open-mastr finds every table cached and skips its own downloader (one
+# throttled connection, measured 1.8 MiB/s). Tasks pulling at least ~0.7 GB
+# depend on it. wind (~11 MiB) and market (~165 MiB) stay on open-mastr's
+# partial download, which fetches only their members and is faster than 3.3 GB.
+db-mastr-fetch   = "python scripts/mastr_fetch.py"
 db-mastr-wind    = "python scripts/mastr_download.py wind"
-db-mastr-solar   = "python scripts/mastr_download.py solar"
-db-mastr-storage = "python scripts/mastr_download.py storage"
+db-mastr-solar   = { cmd = "python scripts/mastr_download.py solar", depends-on = ["db-mastr-fetch"] }
+db-mastr-storage = { cmd = "python scripts/mastr_download.py storage", depends-on = ["db-mastr-fetch"] }
 db-mastr-market  = "python scripts/mastr_download.py market"
 # "storage" includes AnlagenStromSpeicher (usable energy) since open-mastr 1.0.
-db-mastr-core    = "python scripts/mastr_download.py wind solar storage market"
-db-mastr-all     = "python scripts/mastr_download.py"
+db-mastr-core    = { cmd = "python scripts/mastr_download.py wind solar storage market", depends-on = ["db-mastr-fetch"] }
+db-mastr-all     = { cmd = "python scripts/mastr_download.py", depends-on = ["db-mastr-fetch"] }
 
 # One-shot migration of an existing open-mastr.db to the parquet store.
 # Leaves the SQLite file alone; delete it once you have verified the store.
@@ -160,3 +170,12 @@ build-downloads = "python scripts/build_downloads.py"
 # Run unit tests.
 test  = "python -m pytest tests/ -v"
 tests = "python -m pytest tests/ -v"
+
+[target.osx-arm64.dependencies]
+aria2 = ">=1.37.0,<2"
+
+[target.osx-64.dependencies]
+aria2 = ">=1.37.0,<2"
+
+[target.linux-64.dependencies]
+aria2 = ">=1.37.0,<2"

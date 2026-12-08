@@ -32,6 +32,18 @@ All notable changes to this project. Follows
   ORM-column materialisation, geo filtering, and row-level equivalence with the
   SQLite backend.
 - `duckdb` dependency.
+- **`pixi run db-mastr-fetch` downloads the full export zip over 4 parallel
+  HTTP range connections** (`scripts/mastr_fetch.py`, `aria2c`). The server
+  throttles each connection: measured 2026-11-19, 1 connection gives
+  4.4 MiB/s, 4 give 14 MiB/s, 8 give 12 MiB/s, and open-mastr's own partial
+  download averaged 1.8 MiB/s. The full 3.3 GB zip took 327 s (9.6 MiB/s
+  average) plus ~60 s for the CRC pass. The zip lands where open-mastr looks for it, so
+  open-mastr skips its download. `db-mastr-core`, `-all`, `-solar` and
+  `-storage` depend on it; `-wind` and `-market` keep the partial download,
+  since their members are far smaller than the 3.3 GB zip. The script mirrors
+  open-mastr's URL fallback order, resumes an interrupted `.fetch` part, and
+  replaces the target only after a CRC pass over every member.
+- `aria2` dependency (osx and linux only; conda-forge has no win-64 build).
 
 ### Changed
 - **open-mastr 1.0.0 to 1.1.0.** `scripts/mastr_download.py` re-ports its
